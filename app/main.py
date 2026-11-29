@@ -1,11 +1,25 @@
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session
+
+from app.database import Base, engine, get_db
+from app.models import TaskModel
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
+
 
 app = FastAPI(
     title="Task Management API",
     description="A cloud-native task management service",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 
@@ -15,12 +29,13 @@ class TaskCreate(BaseModel):
     completed: bool = False
 
 
-class Task(TaskCreate):
+class Task(BaseModel):
     id: int
+    title: str
+    description: str
+    completed: bool
 
-
-tasks: dict[int, Task] = {}
-next_task_id = 1
+    model_config = ConfigDict(from_attributes=True)
 
 
 @app.get("/")
@@ -36,32 +51,33 @@ def health_check():
     return {"status": "ok"}
 
 
-@app.post("/tasks", status_code=201)
-def create_task(task_data: TaskCreate):
-    global next_task_id
+@app.post("/tasks", response_model=Task, status_code=201)
+def create_task(
+    task_data: TaskCreate,
+    db: Session = Depends(get_db)
+):
+    task = TaskModel(**task_data.model_dump())
 
-    task = Task(
-        id=next_task_id,
-        **task_data.model_dump()
-    )
-
-    tasks[next_task_id] = task
-    next_task_id += 1
+    db.add(task)
+    db.commit()
+    db.refresh(task)
 
     return task
 
 
 @app.get("/tasks")
-def get_tasks():
+def get_tasks(db: Session = Depends(get_db)):
+    tasks = db.query(TaskModel).order_by(TaskModel.id).all()
+
     return {
-        "tasks": list(tasks.values()),
+        "tasks": tasks,
         "total": len(tasks)
     }
 
 
-@app.get("/tasks/{task_id}")
-def get_task(task_id: int):
-    task = tasks.get(task_id)
+@app.get("/tasks/{task_id}", response_model=Task)
+def get_task(task_id: int, db: Session = Depends(get_db)):
+    task = db.get(TaskModel, task_id)
 
     if task is None:
         raise HTTPException(
@@ -72,33 +88,42 @@ def get_task(task_id: int):
     return task
 
 
-@app.put("/tasks/{task_id}")
-def update_task(task_id: int, task_data: TaskCreate):
-    if task_id not in tasks:
+@app.put("/tasks/{task_id}", response_model=Task)
+def update_task(
+    task_id: int,
+    task_data: TaskCreate,
+    db: Session = Depends(get_db)
+):
+    task = db.get(TaskModel, task_id)
+
+    if task is None:
         raise HTTPException(
             status_code=404,
             detail="Task not found"
         )
 
-    updated_task = Task(
-        id=task_id,
-        **task_data.model_dump()
-    )
+    for field, value in task_data.model_dump().items():
+        setattr(task, field, value)
 
-    tasks[task_id] = updated_task
+    db.commit()
+    db.refresh(task)
 
-    return updated_task
+    return task
 
 
 @app.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int):
-    if task_id not in tasks:
+def delete_task(task_id: int, db: Session = Depends(get_db)):
+    task = db.get(TaskModel, task_id)
+
+    if task is None:
         raise HTTPException(
             status_code=404,
             detail="Task not found"
         )
 
-    del tasks[task_id]
+    db.delete(task)
+    db.commit()
 
     return None
+
 
