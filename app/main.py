@@ -1,32 +1,58 @@
-
-from contextlib import asynccontextmanager
-
-from fastapi import Depends, FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel, ConfigDict , Field
 from sqlalchemy.orm import Session
-
-from app.database import Base, engine, get_db
+from pydantic import field_validator
+from app.database import get_db
 from app.models import TaskModel
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    yield
-
+from sqlalchemy import text
 
 app = FastAPI(
     title="Task Management API",
     description="A cloud-native task management service",
     version="1.0.0",
-    lifespan=lifespan
 )
 
-
 class TaskCreate(BaseModel):
-    title: str
-    description: str = ""
+    title: str = Field(
+        min_length=1,
+        max_length=200
+    )
+    description: str = Field(
+        default="",
+        max_length=2000
+    )
     completed: bool = False
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Title cannot be empty or whitespace")
+
+        return value
+    
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200
+    )
+    description: str | None = Field(
+        default=None,
+        max_length=2000
+    )
+    completed: bool | None = None
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Title cannot be empty or whitespace")
+
+        return value
 
 
 class Task(BaseModel):
@@ -38,6 +64,7 @@ class Task(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+
 @app.get("/")
 def root():
     return {
@@ -46,9 +73,26 @@ def root():
     }
 
 
+
 @app.get("/health")
-def health_check():
-    return {"status": "ok"}
+def health_check(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "connected"
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "unhealthy",
+                "database": "disconnected"
+            }
+        )
+
 
 
 @app.post("/tasks", response_model=Task, status_code=201)
@@ -65,14 +109,30 @@ def create_task(
     return task
 
 
+
 @app.get("/tasks")
-def get_tasks(db: Session = Depends(get_db)):
-    tasks = db.query(TaskModel).order_by(TaskModel.id).all()
+def get_tasks(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    tasks = (
+        db.query(TaskModel)
+        .order_by(TaskModel.id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    total = db.query(TaskModel).count()
 
     return {
         "tasks": tasks,
-        "total": len(tasks)
+        "total": total,
+        "skip": skip,
+        "limit": limit
     }
+
 
 
 @app.get("/tasks/{task_id}", response_model=Task)
@@ -110,6 +170,42 @@ def update_task(
 
     return task
 
+
+@app.patch("/tasks/{task_id}", response_model=Task)
+def patch_task(
+    task_id: int,
+    task_data: TaskUpdate,
+    db: Session = Depends(get_db)
+):
+    task = db.get(TaskModel, task_id)
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found"
+        )
+
+    update_data = task_data.model_dump(exclude_unset=True)
+
+    if not update_data:
+        raise HTTPException(
+            status_code=400,
+            detail="No fields provided for update"
+        )
+
+    for field, value in update_data.items():
+        if value is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} cannot be null"
+            )
+
+        setattr(task, field, value)
+
+    db.commit()
+    db.refresh(task)
+
+    return task
 
 @app.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int, db: Session = Depends(get_db)):

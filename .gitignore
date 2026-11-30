@@ -51,3 +51,6 @@ credentials.*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local SQLite databases
+*.db

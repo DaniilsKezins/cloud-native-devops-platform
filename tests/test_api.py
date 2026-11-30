@@ -56,7 +56,10 @@ def test_health():
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {
+        "status": "healthy",
+        "database": "connected"
+    }
 
 
 def test_create_task():
@@ -135,3 +138,130 @@ def test_delete_task():
     assert response.status_code == 204
     assert client.get("/tasks/1").status_code == 404
 
+def test_patch_task():
+    client.post(
+        "/tasks",
+        json={
+            "title": "Learn Docker",
+            "description": "Original description",
+            "completed": False
+        }
+    )
+
+    response = client.patch(
+        "/tasks/1",
+        json={"completed": True}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Learn Docker"
+    assert response.json()["description"] == "Original description"
+    assert response.json()["completed"] is True
+
+
+def test_patch_missing_task():
+    response = client.patch(
+        "/tasks/999",
+        json={"completed": True}
+    )
+
+    assert response.status_code == 404
+
+
+def test_patch_empty_body():
+    client.post(
+        "/tasks",
+        json={"title": "Test task"}
+    )
+
+    response = client.patch("/tasks/1", json={})
+
+    assert response.status_code == 400
+
+
+def test_get_tasks_pagination():
+    for number in range(5):
+        client.post(
+            "/tasks",
+            json={"title": f"Task {number}"}
+        )
+
+    response = client.get("/tasks?skip=2&limit=2")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 5
+    assert len(response.json()["tasks"]) == 2
+    assert response.json()["skip"] == 2
+    assert response.json()["limit"] == 2
+
+
+def test_get_tasks_invalid_limit():
+    response = client.get("/tasks?limit=500")
+
+    assert response.status_code == 422
+
+
+def test_get_tasks_negative_skip():
+    response = client.get("/tasks?skip=-1")
+
+    assert response.status_code == 422
+
+def test_create_task_empty_title():
+    response = client.post(
+        "/tasks",
+        json={"title": ""}
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_task_whitespace_title():
+    response = client.post(
+        "/tasks",
+        json={"title": "   "}
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_task_title_too_long():
+    response = client.post(
+        "/tasks",
+        json={"title": "A" * 201}
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_task_description_too_long():
+    response = client.post(
+        "/tasks",
+        json={
+            "title": "Valid title",
+            "description": "A" * 2001
+        }
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_task_title_is_trimmed():
+    response = client.post(
+        "/tasks",
+        json={"title": "  Learn Docker  "}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["title"] == "Learn Docker"
+
+def test_health_database_failure():
+    from unittest.mock import patch
+
+    with patch(
+        "app.main.Session.execute",
+        side_effect=Exception("Database unavailable")
+    ):
+        response = client.get("/health")
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["status"] == "unhealthy"
