@@ -1,8 +1,16 @@
 
+# Docker CLI
+FROM docker:cli AS docker-cli
+
+# Trivy security scanner
+FROM aquasec/trivy:0.76.2 AS trivy
+
+# Jenkins
 FROM jenkins/jenkins:lts-jdk21
 
 USER root
 
+# Install Python for CI pipeline
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     python3 \
@@ -10,4 +18,14 @@ RUN apt-get update && \
     python3-pip && \
     rm -rf /var/lib/apt/lists/*
 
-USER jenkins
+# Copy Docker CLI and Buildx
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+
+# Copy Trivy scanner
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
+
+# Local lab: root access required for Docker socket
+USER root
+
+

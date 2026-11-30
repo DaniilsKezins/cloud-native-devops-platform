@@ -53,6 +53,20 @@ pipeline {
             }
         }
 
+        stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    trivy image \
+                        --scanners vuln \
+                        --severity CRITICAL \
+                        --ignore-unfixed \
+                        --exit-code 1 \
+                        cloud-native-devops-platform:${BUILD_NUMBER}
+                '''
+            }
+        }
+
+
     }
 
     post {
