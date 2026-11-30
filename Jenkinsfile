@@ -40,6 +40,19 @@ pipeline {
                 '''
             }
         }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build \
+                        --file docker/Dockerfile \
+                        --tag cloud-native-devops-platform:${BUILD_NUMBER} \
+                        --tag cloud-native-devops-platform:latest \
+                        .
+                '''
+            }
+        }
+
     }
 
     post {
