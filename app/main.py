@@ -1,11 +1,13 @@
 from fastapi import Depends, FastAPI, HTTPException, Query
-from pydantic import BaseModel, ConfigDict , Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from pydantic import field_validator
+
 from app.database import get_db
 from app.models import TaskModel
-from sqlalchemy import text
 
+# ruff: noqa: B008
 app = FastAPI(
     title="Task Management API",
     description="A cloud-native task management service",
@@ -84,7 +86,7 @@ def health_check(db: Session = Depends(get_db)):
             "database": "connected"
         }
 
-    except Exception:
+    except SQLAlchemyError:
         raise HTTPException(
             status_code=503,
             detail={
@@ -219,7 +221,3 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 
     db.delete(task)
     db.commit()
-
-    return None
-
-
