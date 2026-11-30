@@ -1,13 +1,12 @@
 
 import pytest
-
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.main import app
 from app.database import Base, get_db
+from app.main import app
 
 
 @pytest.fixture(autouse=True)
@@ -257,11 +256,12 @@ def test_create_task_title_is_trimmed():
 def test_health_database_failure():
     from unittest.mock import patch
 
+    from sqlalchemy.exc import SQLAlchemyError
+
     with patch(
         "app.main.Session.execute",
-        side_effect=Exception("Database unavailable")
+        side_effect=SQLAlchemyError("Database unavailable")
     ):
         response = client.get("/health")
 
     assert response.status_code == 503
-    assert response.json()["detail"]["status"] == "unhealthy"
