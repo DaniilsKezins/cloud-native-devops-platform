@@ -74,23 +74,26 @@ pipeline {
                 )]) {
                     sh '''
                         set +x
+                        set -eu
 
                         export DOCKER_CONFIG=$(mktemp -d)
                         trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        IMAGE="ghcr.io/daniilskezins/cloud-native-devops-platform"
+                        BUILD_IMAGE="cloud-native-devops-platform:${BUILD_NUMBER}"
+                        COMMIT_SHA=$(git rev-parse --short=12 HEAD)
 
                         echo "$GHCR_TOKEN" | docker login ghcr.io \
                             -u "$GHCR_USER" \
                             --password-stdin
 
-                        docker tag cloud-native-devops-platform:${BUILD_NUMBER} \
-                            ghcr.io/daniilskezins/cloud-native-devops-platform:${BUILD_NUMBER}
+                        docker tag "$BUILD_IMAGE" "$IMAGE:${BUILD_NUMBER}"
+                        docker tag "$BUILD_IMAGE" "$IMAGE:$COMMIT_SHA"
+                        docker tag "$BUILD_IMAGE" "$IMAGE:latest"
 
-                        docker tag cloud-native-devops-platform:${BUILD_NUMBER} \
-                            ghcr.io/daniilskezins/cloud-native-devops-platform:latest
-
-                        docker push ghcr.io/daniilskezins/cloud-native-devops-platform:${BUILD_NUMBER}
-
-                        docker push ghcr.io/daniilskezins/cloud-native-devops-platform:latest
+                        docker push "$IMAGE:${BUILD_NUMBER}"
+                        docker push "$IMAGE:$COMMIT_SHA"
+                        docker push "$IMAGE:latest"
                     '''
                 }
             }
